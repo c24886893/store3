@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>온도에 따른 입자 운동과 상태 변화 시뮬레이터</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Noto Sans KR & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+            background-color: #f1f5f9; /* slate-100 */
+            color: #1e293b; /* slate-800 */
+            user-select: none; /* 터치/드래그 시 텍스트 선택 방지 */
+        }
+        /* 커스텀 슬라이더 스타일 */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 10px;
+            border-radius: 5px;
+            background: #cbd5e1;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.1);
+        }
+        /* 캔버스 컨테이너 반응형 유지 */
+        .canvas-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            min-height: 280px;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 0.75rem;
+        }
+        /* 팝업 애니메이션 */
+        @keyframes pulseSlow {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.03); }
+        }
+        .animate-pulse-slow {
+            animation: pulseSlow 2s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-3 md:p-5 lg:h-screen lg:overflow-hidden">
+
+    <!-- 1. 상단 원리 및 상태 요약 영역 (Header) -->
+    <header class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3 md:px-6 md:py-3 mb-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 text-white p-2.5 rounded-xl font-bold text-lg shadow-sm">
+                과학 2
+            </div>
+            <div>
+                <h1 class="text-lg md:text-xl font-bold text-slate-800 leading-tight">온도에 따른 입자 운동과 상태 변화</h1>
+                <p class="text-xs md:text-sm text-slate-500">가열·냉각에 따른 입자 배열과 온도 그래프 변화를 탐구해 봅시다.</p>
+            </div>
+        </div>
+
+        <!-- 현재 상태 & 온도 실시간 표시 배지 -->
+        <div class="flex items-center gap-3 md:gap-5 bg-slate-50 px-4 py-2 rounded-xl border border-slate-200">
+            <div class="text-center">
+                <span class="block text-xs text-slate-500 font-medium">현재 상태</span>
+                <span id="stateBadge" class="inline-block mt-0.5 px-3 py-0.5 rounded-full text-sm md:text-base font-bold bg-blue-100 text-blue-800">
+                    고체 (Solid)
+                </span>
+            </div>
+            <div class="h-8 w-px bg-slate-300"></div>
+            <div class="text-center min-w-[90px]">
+                <span class="block text-xs text-slate-500 font-medium">현재 온도</span>
+                <span id="tempDisplay" class="text-xl md:text-2xl font-extrabold text-slate-800 tabular-nums">
+                    -20.0 °C
+                </span>
+            </div>
+            <div class="h-8 w-px bg-slate-300 hidden sm:block"></div>
+            <div class="hidden sm:block max-w-xs">
+                <span class="block text-xs text-slate-500 font-medium">입자 운동 핵심 원리</span>
+                <p id="principleText" class="text-xs md:text-sm font-medium text-slate-700 truncate">
+                    입자들이 규칙적으로 배열되어 제자리에서 진동합니다.
+                </p>
+            </div>
+        </div>
+    </header>
+
+    <!-- 2. 메인 작업 영역 (좌측 조작 패널 + 중앙/우측 결과 캔버스) -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-0">
+        
+        <!-- 좌측: 조작 영역 및 탐구 과제 패널 (4칸) -->
+        <section class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col justify-between gap-4 overflow-y-auto">
+            
+            <!-- 상단 조작부 -->
+            <div class="space-y-4">
+                <!-- 물질 선택 -->
+                <div>
+                    <label for="substanceSelect" class="block text-sm font-bold text-slate-700 mb-1.5">
+                        1. 탐구할 물질 선택
+                    </label>
+                    <select id="substanceSelect" class="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none cursor-pointer">
+                        <option value="water">물 (녹는점: 0°C / 끓는점: 100°C)</option>
+                        <option value="ethanol">에탄올 (녹는점: -114°C / 끓는점: 78°C)</option>
+                        <option value="gallium">갈륨 (녹는점: 30°C / 끓는점: 240°C*)</option>
+                    </select>
+                </div>
+
+                <!-- 열원 조절 (가열 / 정지 / 냉각) -->
+                <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm font-bold text-slate-700">2. 열 출입 조절 (가열 / 냉각)</span>
+                        <span id="heatLevelLabel" class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-200 text-slate-700">
+                            정지 (0단계)
+                        </span>
+                    </div>
+
+                    <!-- 빠른 선택 버튼들 -->
+                    <div class="grid grid-cols-3 gap-2">
+                        <button id="btnCool" type="button" class="p-2.5 rounded-xl font-bold text-sm bg-blue-100 text-blue-700 hover:bg-blue-200 active:scale-95 transition flex items-center justify-center gap-1 border border-blue-200">
+                            ❄️ 냉각하기
+                        </button>
+                        <button id="btnStopHeat" type="button" class="p-2.5 rounded-xl font-bold text-sm bg-slate-200 text-slate-700 hover:bg-slate-300 active:scale-95 transition flex items-center justify-center gap-1 border border-slate-300">
+                            ⏸ 열 차단
+                        </button>
+                        <button id="btnHeat" type="button" class="p-2.5 rounded-xl font-bold text-sm bg-red-100 text-red-700 hover:bg-red-200 active:scale-95 transition flex items-center justify-center gap-1 border border-red-200">
+                            🔥 가열하기
+                        </button>
+                    </div>
+
+                    <!-- 세기 조절 슬라이더 (-2 ~ +2) -->
+                    <div class="pt-1">
+                        <input type="range" id="heatSlider" min="-2" max="2" step="1" value="0" class="w-full">
+                        <div class="flex justify-between text-xs text-slate-500 font-medium mt-1 px-1">
+                            <span>강한 냉각(-2)</span>
+                            <span>약한 냉각(-1)</span>
+                            <span>0</span>
+                            <span>약한 가열(+1)</span>
+                            <span>강한 가열(+2)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 부가 관찰 옵션 & 시뮬레이션 제어 -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <label class="inline-flex items-center gap-2 cursor-pointer bg-amber-50 px-3 py-2 rounded-xl border border-amber-200 hover:bg-amber-100 transition">
+                        <input type="checkbox" id="trackParticleCheck" class="w-4 h-4 text-amber-600 rounded focus:ring-amber-500">
+                        <span class="text-xs md:text-sm font-bold text-amber-900">입자 1개 경로 추적</span>
+                    </label>
+
+                    <div class="flex gap-2">
+                        <button id="btnPlayPause" type="button" class="px-3.5 py-2 rounded-xl text-sm font-bold bg-slate-800 text-white hover:bg-slate-700 active:scale-95 transition">
+                            일시정지
+                        </button>
+                        <button id="btnReset" type="button" class="px-3.5 py-2 rounded-xl text-sm font-bold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 active:scale-95 transition">
+                            초기화
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 하단: 탐구 과제 가이드 카드 -->
+            <div class="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 flex-1 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-extrabold uppercase tracking-wider text-indigo-700 bg-indigo-100 px-2.5 py-0.5 rounded-md">
+                            스스로 탐구 과제
+                        </span>
+                        <div class="flex gap-1" id="questTabs">
+                            <button type="button" data-q="0" class="q-tab w-7 h-7 rounded-lg text-xs font-bold bg-indigo-600 text-white">1</button>
+                            <button type="button" data-q="1" class="q-tab w-7 h-7 rounded-lg text-xs font-bold bg-white text-indigo-700 border border-indigo-200">2</button>
+                            <button type="button" data-q="2" class="q-tab w-7 h-7 rounded-lg text-xs font-bold bg-white text-indigo-700 border border-indigo-200">3</button>
+                        </div>
+                    </div>
+                    <p id="questText" class="text-sm md:text-base font-bold text-slate-800 leading-snug mb-2">
+                        Q1. 고체를 계속 가열할 때, 입자의 배열과 움직임(속도)은 어떤 순서로 변하는가?
+                    </p>
+                </div>
+                <div class="bg-white/90 rounded-lg p-2.5 border border-indigo-100">
+                    <button id="btnToggleHint" type="button" class="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1">
+                        💡 관찰 포인트(힌트) 보기
+                    </button>
+                    <p id="questHint" class="hidden text-xs text-slate-600 mt-1 leading-relaxed">
+                        고체일 때는 제자리에서 진동하다가, 액체가 되면 입자 배열이 불규칙해지며 서로 자리를 바꾸고, 기체가 되면 입자 사이 거리가 매우 멀어지며 빠르게 직선 운동합니다.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 중앙/우측: 결과 영역 (입자 시뮬레이터 + 실시간 그래프) (8칸) -->
+        <section class="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4 min-h-0">
+            
+            <!-- 1) 입자 운동 시뮬레이션 창 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 flex flex-col">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-base font-bold text-slate-800 flex items-center gap-1.5">
+                        🔬 입자 모형 관찰창
+                    </h2>
+                    <span class="text-xs text-slate-500">입자 수: 36개 (2D 단순화 모형)</span>
+                </div>
+                
+                <div class="canvas-wrapper flex-1 bg-slate-900 rounded-xl overflow-hidden relative">
+                    <canvas id="particleCanvas"></canvas>
+                    
+                    <!-- 잠열(상태 변화) 안내 말풍선 팝업 -->
+                    <div id="latentHeatPopup" class="hidden absolute top-3 left-3 right-3 bg-amber-500/95 text-white px-3.5 py-2.5 rounded-xl shadow-lg border border-amber-300 animate-pulse-slow pointer-events-none">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xl">⚡</span>
+                            <div>
+                                <p id="latentTitle" class="text-xs md:text-sm font-extrabold">상태 변화 중 (온도 일정 구간)</p>
+                                <p id="latentDesc" class="text-xs text-amber-50">가해진 열에너지가 입자 배열을 바꾸는 데 쓰이고 있습니다!</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 하단 열원 불꽃/얼음 시각 효과 표시줄 -->
+                    <div id="burnerIndicator" class="absolute bottom-0 left-0 right-0 h-2.5 transition-colors duration-300 bg-transparent"></div>
+                </div>
+            </div>
+
+            <!-- 2) 실시간 시간-온도 그래프 창 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 flex flex-col">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-base font-bold text-slate-800 flex items-center gap-1.5">
+                        📈 실시간 가열·냉각 곡선
+                    </h2>
+                    <button id="btnClearGraph" type="button" class="text-xs font-semibold text-slate-500 hover:text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg">
+                        그래프 지우기
+                    </button>
+                </div>
+
+                <div class="canvas-wrapper flex-1 bg-slate-50 rounded-xl border border-slate-200 overflow-hidden">
+                    <canvas id="graphCanvas"></canvas>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- 시뮬레이션 핵심 로직 스크립트 -->
+    <script>
+        /**
+         * 물질 데이터 정의
+         * 실제 물질의 녹는점, 끓는점 및 시뮬레이션 초기/최대 온도 설정
+         * (갈륨의 실제 끓는점은 약 2400°C이나 중학교 수업 시뮬레이션 가시성을 위해 240°C로 스케일 단순화)
+         */
+        const SUBSTANCES = {
+            water: {
+                name: '물',
+                meltingPoint: 0,
+                boilingPoint: 100,
+                minTemp: -40,
+                maxTemp: 140,
+                initialTemp: -20,
+                color: '#38bdf8' // sky-400
+            },
+            ethanol: {
+                name: '에탄올',
+                meltingPoint: -114,
+                boilingPoint: 78,
+                minTemp: -140,
+                maxTemp: 120,
+                initialTemp: -130,
+                color: '#a78bfa' // violet-400
+            },
+            gallium: {
+                name: '갈륨',
+                meltingPoint: 30,
+                boilingPoint: 240,
+                minTemp: 0,
+                maxTemp: 280,
+                initialTemp: 10,
+                color: '#94a3b8' // slate-400
+            }
+        };
+
+        // 탐구 과제 데이터
+        const QUESTS = [
+            {
+                q: "Q1. 고체를 계속 가열할 때, 입자의 배열과 움직임(속도)은 어떤 순서로 변하는가?",
+                hint: "고체일 때는 규칙적으로 배열되어 제자리에서 진동하다가, 액체가 되면 배열이 흐트러져 자리를 바꾸고, 기체가 되면 입자 사이 거리가 매우 멀어지며 빠르게 직선 운동합니다."
+            },
+            {
+                q: "Q2. 온도가 변하지 않고 일정하게 유지되는 구간(상태 변화 구간)에서 입자들에게는 어떤 일이 일어나고 있는가?",
+                hint: "가해진 열에너지가 입자의 운동 속도를 높이는(온도 상승) 대신, 입자 사이의 인력을 끊고 배열과 거리를 바꾸는(상태 변화) 데 모두 사용됩니다."
+            },
+            {
+                q: "Q3. 물질의 종류를 바꾸었을 때, 입자 배열이 흐트러지는 온도(녹는점)와 기체로 변하는 온도(끓는점)는 어떻게 다른가?",
+                hint: "물(0°C, 100°C), 에탄올(-114°C, 78°C), 갈륨(30°C, 240°C)은 입자 사이의 인력이 다르기 때문에 상태 변화가 일어나는 온도가 물질마다 고유하게 나타납니다."
+            }
+        ];
+
+        // 시뮬레이션 전역 상태 관리 객체
+        const simState = {
+            substanceKey: 'water',
+            temp: -20,
+            heatLevel: 0, // -2 ~ +2
+            isPlaying: true,
+            trackParticle: false,
+            // 상태 변화 진행도 (0.0 ~ 1.0): 잠열 구간 시각화용
+            fusionProgress: 0,      // 0: 완전 고체, 1: 완전 액체
+            vaporizationProgress: 0, // 0: 완전 액체, 1: 완전 기체
+            currentPhase: 'SOLID',  // SOLID, MELTING, LIQUID, BOILING, GAS
+            timeElapsed: 0,
+            graphData: [],          // { time, temp, phase } 배열
+            particles: [],
+            trail: []               // 추적 입자 이동 경로
+        };
+
+        // DOM 요소 참조
+        const particleCanvas = document.getElementById('particleCanvas');
+        const pCtx = particleCanvas.getContext('2d');
+        const graphCanvas = document.getElementById('graphCanvas');
+        const gCtx = graphCanvas.getContext('2d');
+
+        const substanceSelect = document.getElementById('substanceSelect');
+        const heatSlider = document.getElementById('heatSlider');
+        const heatLevelLabel = document.getElementById('heatLevelLabel');
+        const tempDisplay = document.getElementById('tempDisplay');
+        const stateBadge = document.getElementById('stateBadge');
+        const principleText = document.getElementById('principleText');
+        const latentHeatPopup = document.getElementById('latentHeatPopup');
+        const latentTitle = document.getElementById('latentTitle');
+        const latentDesc = document.getElementById('latentDesc');
+        const burnerIndicator = document.getElementById('burnerIndicator');
+        const trackParticleCheck = document.getElementById('trackParticleCheck');
+        const btnPlayPause = document.getElementById('btnPlayPause');
+
+        // 입자 개수 설정 (6x6 격자 = 36개)
+        const ROWS = 6;
+        const COLS = 6;
+        const PARTICLE_COUNT = ROWS * COLS;
+
+        /**
+         * 입자 객체 초기화
+         */
+        function initParticles() {
+            simState.particles = [];
+            simState.trail = [];
+            const w = particleCanvas.width || 400;
+            const h = particleCanvas.height || 350;
+
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                const row = Math.floor(i / COLS);
+                const col = i % COLS;
+                // 고체 상태일 때의 기준 격자 위치 계산 (하단 중앙 배치)
+                const homeX = w * 0.25 + (col / (COLS - 1)) * (w * 0.5);
+                const homeY = h * 0.55 + (row / (ROWS - 1)) * (h * 0.35);
+
+                const angle = Math.random() * Math.PI * 2;
+                simState.particles.push({
+                    id: i,
+                    x: homeX,
+                    y: homeY,
+                    homeX: homeX,
+                    homeY: homeY,
+                    vx: Math.cos(angle),
+                    vy: Math.sin(angle),
+                    radius: 9
+                });
+            }
+        }
+
+        /**
+         * 캔버스 크기 반응형 조정
+         */
+        function resizeCanvases() {
+            const pRect = particleCanvas.parentElement.getBoundingClientRect();
+            particleCanvas.width = pRect.width;
+            particleCanvas.height = pRect.height;
+
+            const gRect = graphCanvas.parentElement.getBoundingClientRect();
+            graphCanvas.width = gRect.width;
+            graphCanvas.height = gRect.height;
+
+            // 입자 기준 격자 좌표 재계산
+            const w = particleCanvas.width;
+            const h = particleCanvas.height;
+            simState.particles.forEach((p, i) => {
+                const row = Math.floor(i / COLS);
+                const col = i % COLS;
+                p.homeX = w * 0.25 + (col / (COLS - 1)) * (w * 0.5);
+                p.homeY = h * 0.55 + (row / (ROWS - 1)) * (h * 0.35);
+            });
+        }
+
+        /**
+         * 시뮬레이션 전체 초기화
+         */
+        function resetSimulation() {
+            const sub = SUBSTANCES[simState.substanceKey];
+            simState.temp = sub.initialTemp;
+            simState.fusionProgress = 0;
+            simState.vaporizationProgress = 0;
+            simState.currentPhase = 'SOLID';
+            simState.timeElapsed = 0;
+            simState.graphData = [{ time: 0, temp: simState.temp, phase: 'SOLID' }];
+            simState.trail = [];
+            setHeatLevel(0);
+            initParticles();
+            updateUI();
+        }
+
+        /**
+         * 열 출입 단계 설정 및 UI 동기화
+         */
+        function setHeatLevel(level) {
+            simState.heatLevel = parseInt(level, 10);
+            heatSlider.value = simState.heatLevel;
+
+            if (simState.heatLevel > 0) {
+                heatLevelLabel.textContent = `가열 중 (+${simState.heatLevel}단계)`;
+                heatLevelLabel.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold bg-red-100 text-red-700';
+                burnerIndicator.className = simState.heatLevel === 2 
+                    ? 'absolute bottom-0 left-0 right-0 h-3 bg-gradient-to-r from-orange-500 via-red-600 to-orange-500 animate-pulse'
+                    : 'absolute bottom-0 left-0 right-0 h-2 bg-red-400';
+            } else if (simState.heatLevel < 0) {
+                heatLevelLabel.textContent = `냉각 중 (${simState.heatLevel}단계)`;
+                heatLevelLabel.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-100 text-blue-700';
+                burnerIndicator.className = simState.heatLevel === -2
+                    ? 'absolute bottom-0 left-0 right-0 h-3 bg-gradient-to-r from-cyan-400 via-blue-600 to-cyan-400 animate-pulse'
+                    : 'absolute bottom-0 left-0 right-0 h-2 bg-blue-400';
+            } else {
+                heatLevelLabel.textContent = '정지 (0단계)';
+                heatLevelLabel.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-200 text-slate-700';
+                burnerIndicator.className = 'absolute bottom-0 left-0 right-0 h-2 bg-transparent';
+            }
+        }
+
+        /**
+         * 열역학 상태 및 온도 업데이트 (핵심 물리 로직)
+         */
+        function updatePhysics(dt) {
+            if (!simState.isPlaying) return;
+
+            const sub = SUBSTANCES[simState.substanceKey];
+            const heatInput = simState.heatLevel * 18 * dt; // 초당 온도/잠열 변화 에너지
+            const latentEnergyCost = 35; // 상태 변화 구간을 통과하는 데 필요한 총 에너지량
+
+            if (heatInput !== 0) {
+                if (heatInput > 0) {
+                    // [가열 과정]
+                    if (simState.temp < sub.meltingPoint) {
+                        simState.temp = Math.min(sub.meltingPoint, simState.temp + heatInput);
+                        simState.currentPhase = 'SOLID';
+                    } else if (simState.temp === sub.meltingPoint && simState.fusionProgress < 1) {
+                        // 융해 구간 (온도 일정 유지)
+                        simState.fusionProgress = Math.min(1, simState.fusionProgress + heatInput / latentEnergyCost);
+                        simState.currentPhase = 'MELTING';
+                    } else if (simState.temp < sub.boilingPoint) {
+                        simState.temp = Math.min(sub.boilingPoint, simState.temp + heatInput);
+                        simState.currentPhase = 'LIQUID';
+                    } else if (simState.temp === sub.boilingPoint && simState.vaporizationProgress < 1) {
+                        // 기화 구간 (온도 일정 유지)
+                        simState.vaporizationProgress = Math.min(1, simState.vaporizationProgress + heatInput / latentEnergyCost);
+                        simState.currentPhase = 'BOILING';
+                    } else {
+                        // 기체 온도 상승 (최대 온도 제한)
+                        simState.temp = Math.min(sub.maxTemp, simState.temp + heatInput);
+                        simState.currentPhase = 'GAS';
+                    }
+                } else {
+                    // [냉각 과정] (heatInput < 0)
+                    const coolAmount = Math.abs(heatInput);
+                    if (simState.temp > sub.boilingPoint) {
+                        simState.temp = Math.max(sub.boilingPoint, simState.temp - coolAmount);
+                        simState.currentPhase = 'GAS';
+                    } else if (simState.temp === sub.boilingPoint && simState.vaporizationProgress > 0) {
+                        // 액화 구간 (온도 일정 유지)
+                        simState.vaporizationProgress = Math.max(0, simState.vaporizationProgress - coolAmount / latentEnergyCost);
+                        simState.currentPhase = 'BOILING';
+                    } else if (simState.temp > sub.meltingPoint) {
+                        simState.temp = Math.max(sub.meltingPoint, simState.temp - coolAmount);
+                        simState.currentPhase = 'LIQUID';
+                    } else if (simState.temp === sub.meltingPoint && simState.fusionProgress > 0) {
+                        // 응고 구간 (온도 일정 유지)
+                        simState.fusionProgress = Math.max(0, simState.fusionProgress - coolAmount / latentEnergyCost);
+                        simState.currentPhase = 'MELTING';
+                    } else {
+                        // 고체 온도 하강 (최소 온도 제한)
+                        simState.temp = Math.max(sub.minTemp, simState.temp - coolAmount);
+                        simState.currentPhase = 'SOLID';
+                    }
+                }
+            } else {
+                // 열 차단 상태에서도 현재 상태 판별 유지
+                if (simState.temp < sub.meltingPoint) simState.currentPhase = 'SOLID';
+                else if (simState.temp === sub.meltingPoint && simState.fusionProgress < 1) {
+                    simState.currentPhase = simState.fusionProgress > 0 ? 'MELTING' : 'SOLID';
+                } else if (simState.temp < sub.boilingPoint) simState.currentPhase = 'LIQUID';
+                else if (simState.temp === sub.boilingPoint && simState.vaporizationProgress < 1) {
+                    simState.currentPhase = simState.vaporizationProgress > 0 ? 'BOILING' : 'LIQUID';
+                } else simState.currentPhase = 'GAS';
+            }
+
+            // 시간 경과 및 그래프 데이터 기록
+            simState.timeElapsed += dt;
+            const lastPoint = simState.graphData[simState.graphData.length - 1];
+            if (!lastPoint || simState.timeElapsed - lastPoint.time >= 0.15) {
+                simState.graphData.push({
+                    time: simState.timeElapsed,
+                    temp: simState.temp,
+                    phase: simState.currentPhase
+                });
+                // 데이터 포인트가 너무 많아지면 앞부분 정리
+                if (simState.graphData.length > 300) {
+                    simState.graphData.shift();
+                }
+            }
+
+            updateParticles(dt);
+            updateUI();
+        }
+
+        /**
+         * 상태별 입자 움직임 및 배열 업데이트
+         */
+        function updateParticles(dt) {
+            const sub = SUBSTANCES[simState.substanceKey];
+            const w = particleCanvas.width;
+            const h = particleCanvas.height;
+
+            // 온도에 따른 기본 운동 에너지 계수 (0.2 ~ 2.5)
+            const tempRatio = (simState.temp - sub.minTemp) / (sub.maxTemp - sub.minTemp);
+            const baseSpeed = 40 + tempRatio * 260;
+
+            // 액체 수면 높이 (용기 하단 약 55% 영역)
+            const liquidTopY = h * 0.45;
+
+            simState.particles.forEach((p, idx) => {
+                // 각 입자의 상태 결정 (융해/기화 진행도에 따라 순차적으로 상태 전이)
+                const particleRatio = idx / PARTICLE_COUNT;
+                let pState = 'SOLID';
+
+                if (simState.currentPhase === 'SOLID') {
+                    pState = 'SOLID';
+                } else if (simState.currentPhase === 'MELTING') {
+                    pState = particleRatio < simState.fusionProgress ? 'LIQUID' : 'SOLID';
+                } else if (simState.currentPhase === 'LIQUID') {
+                    pState = 'LIQUID';
+                } else if (simState.currentPhase === 'BOILING') {
+                    // 위쪽 입자부터 기화되도록 역순 적용
+                    pState = (1 - particleRatio) < simState.vaporizationProgress ? 'GAS' : 'LIQUID';
+                } else {
+                    pState = 'GAS';
+                }
+
+                if (pState === 'SOLID') {
+                    // 1. 고체: 자기 격자점(homeX, homeY) 주변에서 진동
+                    const vibAmp = 1.5 + tempRatio * 4;
+                    const targetX = p.homeX + (Math.random() - 0.5) * vibAmp * 2;
+                    const targetY = p.homeY + (Math.random() - 0.5) * vibAmp * 2;
+                    p.x += (targetX - p.x) * 12 * dt;
+                    p.y += (targetY - p.y) * 12 * dt;
+                } else if (pState === 'LIQUID') {
+                    // 2. 액체: 용기 아래쪽 영역에서 서로 스치며 자유롭게 이동
+                    const speed = baseSpeed * 0.55;
+                    p.x += p.vx * speed * dt;
+                    p.y += p.vy * speed * dt;
+
+                    // 약간씩 방향 전환 (입자 간 충돌 효과)
+                    if (Math.random() < 0.08) {
+                        const angle = Math.atan2(p.vy, p.vx) + (Math.random() - 0.5) * 1.5;
+                        p.vx = Math.cos(angle);
+                        p.vy = Math.sin(angle);
+                    }
+
+                    // 벽면 및 액체 표면 경계 반사
+                    if (p.x < p.radius + 10) { p.x = p.radius + 10; p.vx *= -1; }
+                    if (p.x > w - p.radius - 10) { p.x = w - p.radius - 10; p.vx *= -1; }
+                    if (p.y < liquidTopY) { p.y = liquidTopY; p.vy = Math.abs(p.vy); }
+                    if (p.y > h - p.radius - 10) { p.y = h - p.radius - 10; p.vy = -Math.abs(p.vy); }
+                } else {
+                    // 3. 기체: 용기 전체 공간을 빠르게 직선 운동
+                    const speed = baseSpeed * 1.35;
+                    p.x += p.vx * speed * dt;
+                    p.y += p.vy * speed * dt;
+
+                    // 용기 사방 벽면 완전 탄성 충돌
+                    if (p.x < p.radius + 8) { p.x = p.radius + 8; p.vx = Math.abs(p.vx); }
+                    if (p.x > w - p.radius - 8) { p.x = w - p.radius - 8; p.vx = -Math.abs(p.vx); }
+                    if (p.y < p.radius + 8) { p.y = p.radius + 8; p.vy = Math.abs(p.vy); }
+                    if (p.y > h - p.radius - 8) { p.y = h - p.radius - 8; p.vy = -Math.abs(p.vy); }
+                }
+
+                // 하이라이트 입자(0번 입자) 이동 경로 기록
+                if (idx === 0 && simState.trackParticle) {
+                    simState.trail.push({ x: p.x, y: p.y });
+                    if (simState.trail.length > 60) simState.trail.shift();
+                }
+            });
+        }
+
+        /**
+         * 상단 UI 텍스트 및 팝업 업데이트
+         */
+        function updateUI() {
+            tempDisplay.textContent = `${simState.temp.toFixed(1)} °C`;
+
+            const phaseMap = {
+                'SOLID': {
+                    label: '고체 (Solid)',
+                    badgeClass: 'bg-blue-100 text-blue-800',
+                    desc: '입자들이 규칙적으로 배열되어 제자리에서 진동합니다.'
+                },
+                'MELTING': {
+                    label: simState.heatLevel >= 0 ? '융해 중 (고체+액체)' : '응고 중 (액체+고체)',
+                    badgeClass: 'bg-amber-100 text-amber-800',
+                    desc: '상태 변화 중! 온도는 일정하고 입자 배열이 변합니다.'
+                },
+                'LIQUID': {
+                    label: '액체 (Liquid)',
+                    badgeClass: 'bg-emerald-100 text-emerald-800',
+                    desc: '입자 배열이 불규칙해지며 비교적 활발하게 위치를 바꿉니다.'
+                },
+                'BOILING': {
+                    label: simState.heatLevel >= 0 ? '기화 중 (액체+기체)' : '액화 중 (기체+액체)',
+                    badgeClass: 'bg-orange-100 text-orange-800',
+                    desc: '상태 변화 중! 입자 간 거리가 급격히 변하며 온도가 유지됩니다.'
+                },
+                'GAS': {
+                    label: '기체 (Gas)',
+                    badgeClass: 'bg-rose-100 text-rose-800',
+                    desc: '입자 사이 거리가 매우 멀고 용기 전체를 빠르게 직선 운동합니다.'
+                }
+            };
+
+            const info = phaseMap[simState.currentPhase];
+            stateBadge.textContent = info.label;
+            stateBadge.className = `inline-block mt-0.5 px-3 py-0.5 rounded-full text-sm md:text-base font-bold ${info.badgeClass}`;
+            principleText.textContent = info.desc;
+
+            // 잠열(상태 변화 구간) 팝업 제어
+            if ((simState.currentPhase === 'MELTING' || simState.currentPhase === 'BOILING') && simState.heatLevel !== 0) {
+                latentHeatPopup.classList.remove('hidden');
+                if (simState.heatLevel > 0) {
+                    latentTitle.textContent = simState.currentPhase === 'MELTING' ? '융해열 흡수 중 (온도 유지)' : '기화열 흡수 중 (온도 유지)';
+                    latentDesc.textContent = '가해진 열에너지가 온도를 높이지 않고 입자 배열을 흐트러뜨리는 데 사용됩니다.';
+                } else {
+                    latentTitle.textContent = simState.currentPhase === 'MELTING' ? '응고열 방출 중 (온도 유지)' : '액화열 방출 중 (온도 유지)';
+                    latentDesc.textContent = '입자들이 규칙적인 배열로 모이면서 열에너지를 방출해 온도가 내려가지 않습니다.';
+                }
+            } else {
+                latentHeatPopup.classList.add('hidden');
+            }
+        }
+
+        /**
+         * 입자 캔버스 렌더링
+         */
+        function drawParticles() {
+            const w = particleCanvas.width;
+            const h = particleCanvas.height;
+            const sub = SUBSTANCES[simState.substanceKey];
+
+            pCtx.clearRect(0, 0, w, h);
+
+            // 배경 용기 테두리 및 눈금
+            pCtx.strokeStyle = '#334155';
+            pCtx.lineWidth = 4;
+            pCtx.strokeRect(4, 4, w - 8, h - 8);
+
+            // 액체 영역 은은한 배경 가이드 (고체/액체/융해/기화 상태일 때)
+            if (simState.currentPhase !== 'GAS') {
+                const alpha = simState.currentPhase === 'BOILING' ? (1 - simState.vaporizationProgress) * 0.15 : 0.15;
+                pCtx.fillStyle = `rgba(56, 189, 248, ${alpha})`;
+                pCtx.fillRect(6, h * 0.45, w - 12, h * 0.55 - 6);
+            }
+
+            // 추적 입자 경로(Trail) 그리기
+            if (simState.trackParticle && simState.trail.length > 1) {
+                pCtx.beginPath();
+                pCtx.moveTo(simState.trail[0].x, simState.trail[0].y);
+                for (let i = 1; i < simState.trail.length; i++) {
+                    pCtx.lineTo(simState.trail[i].x, simState.trail[i].y);
+                }
+                pCtx.strokeStyle = 'rgba(251, 191, 36, 0.7)'; // amber-400
+                pCtx.lineWidth = 3;
+                pCtx.stroke();
+            }
+
+            // 개별 입자 그리기
+            simState.particles.forEach((p, idx) => {
+                pCtx.beginPath();
+                pCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+
+                if (idx === 0 && simState.trackParticle) {
+                    // 추적 입자 강조 색상
+                    pCtx.fillStyle = '#fbbf24'; // amber-400
+                    pCtx.shadowColor = '#f59e0b';
+                    pCtx.shadowBlur = 12;
+                } else {
+                    pCtx.fillStyle = sub.color;
+                    pCtx.shadowBlur = 0;
+                }
+
+                pCtx.fill();
+                pCtx.shadowBlur = 0;
+
+                // 입자 하이라이트(입체감)
+                pCtx.beginPath();
+                pCtx.arc(p.x - 3, p.y - 3, p.radius * 0.3, 0, Math.PI * 2);
+                pCtx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+                pCtx.fill();
+            });
+        }
+
+        /**
+         * 실시간 시간-온도 그래프 렌더링
+         */
+        function drawGraph() {
+            const w = graphCanvas.width;
+            const h = graphCanvas.height;
+            const sub = SUBSTANCES[simState.substanceKey];
+
+            gCtx.clearRect(0, 0, w, h);
+
+            const padLeft = 52;
+            const padRight = 20;
+            const padTop = 24;
+            const padBottom = 36;
+            const plotW = w - padLeft - padRight;
+            const plotH = h - padTop - padBottom;
+
+            if (plotW <= 0 || plotH <= 0) return;
+
+            const minT = sub.minTemp;
+            const maxT = sub.maxTemp;
+            const tempRange = maxT - minT;
+
+            // 온도 값을 Y 좌표로 변환하는 헬퍼 함수
+            const getY = (t) => padTop + plotH - ((t - minT) / tempRange) * plotH;
+
+            // 1. 녹는점 / 끓는점 기준 점선 그리기
+            const drawRefLine = (tempVal, label, color) => {
+                const y = getY(tempVal);
+                gCtx.save();
+                gCtx.beginPath();
+                gCtx.setLineDash([5, 5]);
+                gCtx.moveTo(padLeft, y);
+                gCtx.lineTo(w - padRight, y);
+                gCtx.strokeStyle = color;
+                gCtx.lineWidth = 1.5;
+                gCtx.stroke();
+
+                gCtx.fillStyle = color;
+                gCtx.font = 'bold 11px "Noto Sans KR", sans-serif';
+                gCtx.textAlign = 'right';
+                gCtx.fillText(`${label} (${tempVal}°C)`, w - padRight - 4, y - 5);
+                gCtx.restore();
+            };
+
+            drawRefLine(sub.meltingPoint, '녹는점', '#3b82f6');
+            drawRefLine(sub.boilingPoint, '끓는점', '#ef4444');
+
+            // 2. X축, Y축 기본 선 및 레이블
+            gCtx.strokeStyle = '#94a3b8';
+            gCtx.lineWidth = 1.5;
+            gCtx.beginPath();
+            gCtx.moveTo(padLeft, padTop);
+            gCtx.lineTo(padLeft, h - padBottom);
+            gCtx.lineTo(w - padRight, h - padBottom);
+            gCtx.stroke();
+
+            // Y축 눈금 (최소, 0도, 최대)
+            gCtx.fillStyle = '#475569';
+            gCtx.font = '11px Inter, sans-serif';
+            gCtx.textAlign = 'right';
+            gCtx.fillText(`${maxT}°`, padLeft - 6, padTop + 4);
+            gCtx.fillText(`${minT}°`, padLeft - 6, h - padBottom);
+
+            // X축 제목
+            gCtx.textAlign = 'center';
+            gCtx.font = 'bold 12px "Noto Sans KR", sans-serif';
+            gCtx.fillText('가열 · 냉각 시간 (초)', padLeft + plotW / 2, h - 10);
+
+            // 3. 실시간 온도 곡선 그리기
+            const data = simState.graphData;
+            if (data.length > 0) {
+                const startTime = data[0].time;
+                const endTime = Math.max(startTime + 15, data[data.length - 1].time);
+                const timeSpan = endTime - startTime;
+
+                const getX = (time) => padLeft + ((time - startTime) / timeSpan) * plotW;
+
+                gCtx.beginPath();
+                gCtx.moveTo(getX(data[0].time), getY(data[0].temp));
+
+                for (let i = 1; i < data.length; i++) {
+                    gCtx.lineTo(getX(data[i].time), getY(data[i].temp));
+                }
+
+                gCtx.strokeStyle = '#1e293b';
+                gCtx.lineWidth = 3;
+                gCtx.lineJoin = 'round';
+                gCtx.stroke();
+
+                // 현재 위치 점 표시
+                const last = data[data.length - 1];
+                const curX = getX(last.time);
+                const curY = getY(last.temp);
+
+                gCtx.beginPath();
+                gCtx.arc(curX, curY, 6, 0, Math.PI * 2);
+                gCtx.fillStyle = simState.heatLevel > 0 ? '#ef4444' : (simState.heatLevel < 0 ? '#3b82f6' : '#1e293b');
+                gCtx.fill();
+                gCtx.strokeStyle = '#ffffff';
+                gCtx.lineWidth = 2;
+                gCtx.stroke();
+            }
+        }
+
+        // 메인 애니메이션 루프
+        let lastFrameTime = performance.now();
+        function animate(now) {
+            const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+            lastFrameTime = now;
+
+            updatePhysics(dt);
+            drawParticles();
+            drawGraph();
+
+            requestAnimationFrame(animate);
+        }
+
+        // --- 이벤트 리스너 등록 ---
+        substanceSelect.addEventListener('change', (e) => {
+            simState.substanceKey = e.target.value;
+            resetSimulation();
+        });
+
+        heatSlider.addEventListener('input', (e) => {
+            setHeatLevel(e.target.value);
+        });
+
+        document.getElementById('btnCool').addEventListener('click', () => setHeatLevel(-2));
+        document.getElementById('btnStopHeat').addEventListener('click', () => setHeatLevel(0));
+        document.getElementById('btnHeat').addEventListener('click', () => setHeatLevel(2));
+
+        trackParticleCheck.addEventListener('change', (e) => {
+            simState.trackParticle = e.target.checked;
+            simState.trail = [];
+        });
+
+        btnPlayPause.addEventListener('click', () => {
+            simState.isPlaying = !simState.isPlaying;
+            btnPlayPause.textContent = simState.isPlaying ? '일시정지' : '계속 재생';
+            btnPlayPause.className = simState.isPlaying
+                ? 'px-3.5 py-2 rounded-xl text-sm font-bold bg-slate-800 text-white hover:bg-slate-700 active:scale-95 transition'
+                : 'px-3.5 py-2 rounded-xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-500 active:scale-95 transition';
+        });
+
+        document.getElementById('btnReset').addEventListener('click', resetSimulation);
+
+        document.getElementById('btnClearGraph').addEventListener('click', () => {
+            simState.graphData = [{ time: simState.timeElapsed, temp: simState.temp, phase: simState.currentPhase }];
+        });
+
+        // 탐구 과제 탭 전환 및 힌트 토글
+        const questTabs = document.querySelectorAll('.q-tab');
+        const questText = document.getElementById('questText');
+        const questHint = document.getElementById('questHint');
+        const btnToggleHint = document.getElementById('btnToggleHint');
+
+        questTabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                const idx = parseInt(tab.dataset.q, 10);
+                questTabs.forEach(t => {
+                    t.className = 'q-tab w-7 h-7 rounded-lg text-xs font-bold bg-white text-indigo-700 border border-indigo-200';
+                });
+                tab.className = 'q-tab w-7 h-7 rounded-lg text-xs font-bold bg-indigo-600 text-white';
+                questText.textContent = QUESTS[idx].q;
+                questHint.textContent = QUESTS[idx].hint;
+                questHint.classList.add('hidden');
+                btnToggleHint.textContent = '💡 관찰 포인트(힌트) 보기';
+            });
+        });
+
+        btnToggleHint.addEventListener('click', () => {
+            const isHidden = questHint.classList.contains('hidden');
+            if (isHidden) {
+                questHint.classList.remove('hidden');
+                btnToggleHint.textContent = '🙈 관찰 포인트(힌트) 숨기기';
+            } else {
+                questHint.classList.add('hidden');
+                btnToggleHint.textContent = '💡 관찰 포인트(힌트) 보기';
+            }
+        });
+
+        // 창 크기 변경 대응 및 초기 실행
+        window.addEventListener('resize', resizeCanvases);
+        window.onload = () => {
+            resizeCanvases();
+            resetSimulation();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
